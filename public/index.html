@@ -445,6 +445,23 @@ details summary{cursor:pointer;font-weight:600;font-size:13px;padding:4px 0}
 }
 @media (min-width:861px){.fab{display:none}.back-only{display:none}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* pendientes */
+.scene .sh .stsel,.stsel{width:auto;flex:0 0 auto;font:inherit;font-size:12px;padding:3px 6px;border-radius:8px;background:transparent;color:inherit;border:1px solid var(--line,#333)}
+.stsel.st-grabada{color:var(--ok,#7bc48a)}.stsel.st-falta_voz{color:#e0b34f}.stsel.st-otro_dia,.stsel.st-otro_panel{opacity:.75}
+.scene .sh .mom{font-size:11px;opacity:.6;margin-left:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:40%}
+.pkpis{display:flex;gap:18px;flex-wrap:wrap;margin:0 0 16px;font-size:13px;opacity:.85}.pkpis b{font-size:18px;margin-right:4px}
+.pday,.pdet{margin-bottom:16px}.pday.late h3{color:var(--bad)}
+.pdet summary{cursor:pointer;list-style:none}.pdet summary::-webkit-details-marker{display:none}.pdet summary h3{display:inline}
+.pgrp{font-size:11px;letter-spacing:.08em;text-transform:uppercase;opacity:.6;margin:14px 0 6px}
+.prow{display:flex;gap:12px;align-items:flex-start;justify-content:space-between;padding:10px 0;border-top:1px solid var(--line,#2a2a2a)}
+.prow .pm{min-width:0;flex:1}.prow .pt{font-weight:600}.prow .pv{font-size:13px;opacity:.8;margin-top:3px}
+.prow .ptag{margin-top:6px;font-size:11px;padding:2px 8px;border-radius:99px;border:1px solid var(--line,#333);background:transparent;color:inherit;opacity:.75;cursor:pointer}
+.prow .pa{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;flex-shrink:0}
+.pbtn{font:inherit;font-size:12px;padding:6px 10px;border-radius:8px;border:1px solid var(--line,#333);background:transparent;color:inherit;cursor:pointer;white-space:nowrap}
+.pbtn.ok{border-color:var(--gold,#c9a84c);color:var(--gold,#c9a84c)}
+.pill{font-size:10px;padding:1px 6px;border-radius:99px;background:#e0b34f22;color:#e0b34f;margin-right:6px;vertical-align:1px}
+@media(max-width:640px){.prow{flex-direction:column}.prow .pa{justify-content:flex-start}}
 </style>
 
 </head>
@@ -493,8 +510,9 @@ const ICONS={
  bolt:'<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>',
  stats:'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
  send:'<path d="M21 3L10 14"/><path d="M21 3l-7 18-4-7-7-4z"/>',
+ check:'<path d="M4 12.5l5 5L20 6.5"/>',
  net:'<circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.2 10.9l7.6-3.8M8.2 13.1l7.6 3.8"/>'};
-const VIEWS=[["inicio","Inicio","home"],["calendario","Calendario","cal"],["pipeline","Pipeline","pipe"],["guiones","Guiones","script"],["publicar","Publicar","send"],["metricas","Métricas","stats"],["redes","Redes","net"],["auto","Auto","bolt"]];
+const VIEWS=[["inicio","Inicio","home"],["calendario","Calendario","cal"],["pipeline","Pipeline","pipe"],["guiones","Guiones","script"],["pendientes","Pendientes","check"],["publicar","Publicar","send"],["metricas","Métricas","stats"],["redes","Redes","net"],["auto","Auto","bolt"]];
 const svg=k=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[k]}</svg>`;
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const pad=n=>String(n).padStart(2,"0");
@@ -884,6 +902,58 @@ function vRedes(){
 
 
 
+/* ---------- pendientes de grabación ---------- */
+const hasWork=x=>!!((x.toma||"").trim()||(x.voz||"").trim());
+function setSceneState(id,k,st){
+  const it=S.items.get(id);if(!it||!Array.isArray(it.scenes)||!it.scenes[k])return;
+  const n={...it,scenes:it.scenes.map((x,j)=>j===k?stSet(x,st):x)};syncDerived(n);
+  const left=n.scenes.filter(x=>hasWork(x)&&stOf(x)!=="grabada").length;
+  if(!left&&["idea","guion","grabar"].includes(n.stage)){n.stage="editar";toast(`“${n.title||"Pieza"}” quedó grabada: pasó a Editar`)}
+  else if(st!=="pendiente"&&["idea","guion"].includes(n.stage))n.stage="grabar";
+  persist(n,true);render();
+}
+async function pullPlan(){
+  if(S.pulling)return;S.pulling=true;render();
+  try{const r=await api("/api/sync?only=plan",{method:"POST"});await loadItems();
+    const o=(r.plan?.out||[]);const c=o.reduce((a,x)=>a+(x.created||0),0),u=o.reduce((a,x)=>a+(x.updated||0),0),er=o.find(x=>x.error);
+    toast(er?`Error en la planificación: ${er.error}`:o.length?`Planificación importada: ${c} nuevas, ${u} actualizadas`:"No hay planificación nueva",er?6000:3000)}
+  catch(e){toast("No se pudo traer la planificación")}
+  finally{S.pulling=false;render()}
+}
+function vPendientes(){
+  const items=all().filter(i=>i.stage!=="publicado"&&Array.isArray(i.scenes)&&!isSlides(i));
+  const rows=[];items.forEach(i=>i.scenes.forEach((x,k)=>{if(!hasWork(x))return;const st=stOf(x);if(st!=="grabada")rows.push({i,x,k,st})}));
+  const short=t=>{t=String(t||"Sin título");return t.length>42?t.slice(0,40)+"…":t};
+  const btn=(r,st,label,cls="")=>`<button class="pbtn ${cls}" data-pst="${r.i.id}|${r.k}|${st}">${label}</button>`;
+  const row=r=>`<div class="prow st-${r.st}"><div class="pm">
+     <div class="pt">${r.st==="falta_voz"?`<span class="pill">Falta voz</span>`:""}${esc(r.x.toma||"Tú a cámara")}${r.x.dur?` <span class="words">· ${+r.x.dur}s</span>`:""}</div>
+     ${r.x.voz?`<div class="pv">🎙 “${esc(r.x.voz)}”</div>`:`<div class="pv words">(sin voz)</div>`}
+     <button class="ptag" data-open="${r.i.id}">${esc(short(r.i.title))}</button></div>
+    <div class="pa">${r.st==="falta_voz"?btn(r,"grabada","✓ Voz lista","ok"):btn(r,"grabada","✓ Grabada","ok")+btn(r,"falta_voz","🎙 Falta voz")}
+     ${r.st!=="otro_dia"?btn(r,"otro_dia","⏳"):btn(r,"pendiente","○")}</div></div>`;
+  // Plan por día y momento (lo que armamos la noche anterior)
+  const planned=rows.filter(r=>r.x.mom);const byDay=new Map();
+  planned.forEach(r=>{const d=r.i.recDate||"";if(!byDay.has(d))byDay.set(d,new Map());const m=byDay.get(d);const key=r.x.mom;if(!m.has(key))m.set(key,[]);m.get(key).push(r)});
+  const days=[...byDay.keys()].sort();
+  const dayLbl=d=>!d?"Sin fecha":d===TODAY?"Hoy":d<TODAY?`${fmtShort(d)} · atrasado`:fmtShort(d);
+  const plan=days.map(d=>{const m=byDay.get(d);const groups=[...m.entries()].sort((a,b)=>Math.min(...a[1].map(r=>+r.x.ord||999))-Math.min(...b[1].map(r=>+r.x.ord||999)));
+    groups.forEach(g=>g[1].sort((a,b)=>(+a.x.ord||999)-(+b.x.ord||999)));
+    return `<section class="panel pday ${d&&d<TODAY?"late":""}"><h3>Plan de grabación · ${dayLbl(d)} <small>${groups.reduce((a,g)=>a+g[1].length,0)} tomas</small></h3>
+     ${groups.map(([mom,rs])=>`<div class="pgrp">${esc(mom)}</div>${rs.map(row).join("")}`).join("")}</section>`}).join("");
+  const rest=rows.filter(r=>!r.x.mom);
+  const sect=(st,title,open)=>{const rs=rest.filter(r=>r.st===st);if(!rs.length)return "";
+    const byItem=new Map();rs.forEach(r=>{if(!byItem.has(r.i.id))byItem.set(r.i.id,[]);byItem.get(r.i.id).push(r)});
+    return `<details class="panel pdet" ${open?"open":""}><summary><h3>${title} <small>${rs.length}</small></h3></summary>
+     ${[...byItem.values()].map(g=>`<div class="pgrp">${esc(short(g[0].i.title))}${g[0].i.date?` <span class="words">· publica ${fmtShort(g[0].i.date)}</span>`:""}</div>${g.map(row).join("")}`).join("")}</details>`};
+  const n=st=>rows.filter(r=>r.st===st).length;
+  return `${banner()}<div class="head"><div><div class="eyebrow">Contenido por grabar</div><h1>Pendientes</h1></div>
+   <div class="tools"><button class="btn" data-pullplan ${S.pulling?"disabled":""}>${S.pulling?"Trayendo…":"↓ Traer planificación"}</button></div></div>
+   <div class="pkpis"><span><b>${n("pendiente")}</b> tomas</span><span><b>${n("falta_voz")}</b> voces</span><span><b>${n("otro_panel")}</b> 🔁 otro panel</span><span><b>${n("otro_dia")}</b> ⏳ otro día</span></div>
+   ${rows.length?"":`<div class="empty">Nada pendiente por grabar. La planificación de cada noche aparece aquí.</div>`}
+   ${plan}
+   ${sect("falta_voz","🎙 Voces por grabar",true)}${sect("pendiente","○ Otras tomas pendientes",true)}${sect("otro_panel","🔁 Cuando haya otro panel",false)}${sect("otro_dia","⏳ Otro día",false)}`;
+}
+
 /* ---------- guion por escenas ---------- */
 const SCENE_FORMATS=["reel","story","carrusel"];
 const isSlides=i=>i.format==="carrusel";
@@ -908,13 +978,16 @@ function syncDerived(e){
 const totalDur=sc=>sc.reduce((a,x)=>a+(+x.dur||0),0);
 function sceneTimes(sc){let t=0;return sc.map(x=>{const a=t;t+=(+x.dur||0);return `${a}–${t} s`})}
 function sceneTag(sc,k,slides){if(k===0)return slides?"Portada":"Gancho";if(k===sc.length-1&&sc.length>1)return slides?"Cierre":"CTA";return ""}
+const ST=[["pendiente","○","Pendiente"],["grabada","✓","Grabada"],["falta_voz","🎙","Falta voz"],["otro_panel","🔁","Otro panel"],["otro_dia","⏳","Otro día"]];
+const stOf=x=>ST.some(s=>s[0]===x.st)?x.st:(x.d?"grabada":"pendiente");
+const stSet=(x,st)=>({...x,st,d:st==="grabada"||st==="falta_voz"});
 function sceneEditor(e){
   const sc=e.scenes,sl=isSlides(e),times=sceneTimes(sc),done=sc.filter(x=>x.toma&&x.d).length,withShot=sc.filter(x=>x.toma).length;
   const card=(x,k)=>`<div class="scene ${k===0?"first":""}">
-   <div class="sh"><b>${k+1}</b>${sceneTag(sc,k,sl)?`<small>${sceneTag(sc,k,sl)}</small>`:""}
+   <div class="sh"><b>${k+1}</b>${x.rc?`<small>${esc(x.rc)}</small>`:sceneTag(sc,k,sl)?`<small>${sceneTag(sc,k,sl)}</small>`:""}${x.mom&&!sl?`<span class="mom">${esc(x.mom)}</span>`:""}
     ${sl?"":`<span class="tm">${times[k]}</span><label class="dur"><input id="scs-${k}" data-scs="${k}" type="number" min="1" max="120" inputmode="numeric" value="${+x.dur||""}" aria-label="Segundos">s</label>`}
     <span class="grow"></span>
-    ${sl?"":`<label class="gr"><input type="checkbox" id="scd-${k}" data-scd="${k}" ${x.d?"checked":""}>Grabada</label>`}
+    ${sl?"":`<select class="stsel st-${stOf(x)}" id="scst-${k}" data-scst="${k}" aria-label="Estado de la toma">${ST.map(([v,ic,n])=>`<option value="${v}" ${stOf(x)===v?"selected":""}>${ic} ${n}</option>`).join("")}</select>`}
     <button class="x" data-scm="${k}:-1" aria-label="Subir" ${k===0?"disabled":""}>↑</button><button class="x" data-scm="${k}:1" aria-label="Bajar" ${k===sc.length-1?"disabled":""}>↓</button><button class="x" data-scx="${k}" aria-label="Quitar">×</button></div>
    ${sl?"":`<label class="sf"><span>🎙 Voz</span><textarea id="scv-${k}" data-scv="${k}" rows="2" placeholder="${k===0?"La frase de los primeros 3 segundos":"Lo que dices"}">${esc(x.voz)}</textarea></label>`}
    <div class="two">
@@ -1440,7 +1513,7 @@ document.addEventListener("input",ev=>{
 window.addEventListener("beforeunload",ev=>{if(P.files.some(f=>f.status==="uploading")||P.busy){ev.preventDefault();ev.returnValue=""}});
 
 /* ---------- render ---------- */
-function viewHTML(){return({inicio:vInicio,calendario:vCalendario,pipeline:vPipeline,guiones:vGuiones,metricas:vMetricas,redes:vRedes,publicar:vPublicar,auto:vAuto})[S.view]()}
+function viewHTML(){return({inicio:vInicio,calendario:vCalendario,pipeline:vPipeline,guiones:vGuiones,pendientes:vPendientes,metricas:vMetricas,redes:vRedes,publicar:vPublicar,auto:vAuto})[S.view]()}
 function render(){
   renderNav();
   document.body.dataset.view=S.view;
@@ -1456,6 +1529,8 @@ document.addEventListener("click",ev=>{
   const d=t.dataset;
   if(t.matches("a[data-open]"))ev.preventDefault();
   if(d.view){go(d.view);return}
+  if(d.pst){const [id,k,st]=d.pst.split("|");setSceneState(id,+k,st);return}
+  if(d.pullplan!==undefined){pullPlan();return}
   if(d.new!==undefined){openEditor(null,S.view==="calendario"?{date:S.selDay}:{});return}
   if(d.newdate){openEditor(null,{date:d.newdate});return}
   if(d.newstage){openEditor(null,{stage:d.newstage});return}
@@ -1500,7 +1575,8 @@ document.addEventListener("change",ev=>{
   const el=ev.target;
   if(el.id==="e-format"&&S.editing){readEditor();const e=S.editing;const untouched=e.checklist.every(c=>!c.d);e.format=el.value;if(e.scenes&&!SCENE_FORMATS.includes(e.format)){syncDerived(e)}if(untouched)e.checklist=CHECK[e.format].map(t=>({t,d:false}));renderEditor();return}
   if(el.dataset.lk&&S.editing){readEditor();const p=postById(el.value);if(p){S.editing.stage="publicado";if(!S.editing.date&&p.postedAt)S.editing.date=localDay(p.postedAt)}renderEditor();return}
-  if(el.dataset.scd!==undefined&&S.editing){readEditor();S.editing.scenes[+el.dataset.scd].d=el.checked;syncDerived(S.editing);renderEditor();return}
+  if(el.dataset.scd!==undefined&&S.editing){readEditor();const j=+el.dataset.scd;S.editing.scenes[j]=stSet(S.editing.scenes[j],el.checked?"grabada":"pendiente");syncDerived(S.editing);renderEditor();return}
+  if(el.dataset.scst!==undefined&&S.editing){readEditor();const j=+el.dataset.scst;S.editing.scenes[j]=stSet(S.editing.scenes[j],el.value);syncDerived(S.editing);renderEditor();return}
   if(el.dataset.scs!==undefined&&S.editing){readEditor();renderEditor();return}
   if(el.dataset.sh!==undefined&&S.editing){readEditor();S.editing.shots[+el.dataset.sh].d=el.checked;renderEditor();return}
   if(el.dataset.ck!==undefined&&S.editing){readEditor();const c=S.editing.checklist[+el.dataset.ck];c.d=el.checked;
