@@ -451,7 +451,7 @@ details summary{cursor:pointer;font-weight:600;font-size:13px;padding:4px 0}
 .stsel.st-grabada{color:var(--ok,#7bc48a)}.stsel.st-falta_voz{color:#e0b34f}.stsel.st-otro_dia,.stsel.st-otro_panel{opacity:.75}
 .scene .sh .mom{font-size:11px;opacity:.6;margin-left:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:40%}
 .pkpis{display:flex;gap:18px;flex-wrap:wrap;margin:0 0 16px;font-size:13px;opacity:.85}.pkpis b{font-size:18px;margin-right:4px}
-.pday,.pdet{margin-bottom:16px}.pday.late h3{color:var(--bad)}
+.pday,.pdet{margin-bottom:16px}.pgrp.carry{color:var(--bad,#d66);opacity:1}.pday.late h3{color:var(--bad)}
 .pdet summary{cursor:pointer;list-style:none}.pdet summary::-webkit-details-marker{display:none}.pdet summary h3{display:inline}
 .pgrp{font-size:11px;letter-spacing:.08em;text-transform:uppercase;opacity:.6;margin:14px 0 6px}
 .prow{display:flex;gap:12px;align-items:flex-start;justify-content:space-between;padding:10px 0;border-top:1px solid var(--line,#2a2a2a)}
@@ -945,10 +945,10 @@ function vPendientes(){
   const plan=[...byDay.keys()].sort().map(d=>{const groups=[...byDay.get(d).entries()].sort((a,b)=>Math.min(...a[1].map(r=>+r.x.ord||999))-Math.min(...b[1].map(r=>+r.x.ord||999)));
     groups.forEach(g=>g[1].sort((a,b)=>(+a.x.ord||999)-(+b.x.ord||999)));
     return `<section class="panel pday ${d<TODAY?"late":""}"><h3>🎬 Plan de grabación · ${dayLbl(d)} <small>${groups.reduce((a,g)=>a+g[1].length,0)} tomas</small></h3>
-     ${groups.map(([mom,rs])=>`<div class="pgrp">${esc(mom)}</div>${rs.map(row).join("")}`).join("")}</section>`}).join("");
+     ${groups.map(([mom,rs])=>`<div class="pgrp ${mom.startsWith("0 · Quedó")?"carry":""}">${esc(mom.startsWith("0 · ")?"↪ "+mom.slice(4):mom)}</div>${rs.map(row).join("")}`).join("")}</section>`}).join("");
   // Todas las tomas por grabar, por reel
   const rest=rows.filter(r=>!(r.x.mom&&r.i.recDate));const byItem=new Map();rest.forEach(r=>{if(!byItem.has(r.i.id))byItem.set(r.i.id,[]);byItem.get(r.i.id).push(r)});
-  const grabar=byItem.size?`<details class="panel pdet" ${plan?"":"open"}><summary><h3>🎥 Por grabar <small>${rest.length} tomas · ${byItem.size} reels</small></h3></summary>
+  const grabar=byItem.size?`<details class="panel pdet"><summary><h3>📦 Resto de tomas por grabar <small>${rest.length} tomas · ${byItem.size} reels · sin día asignado</small></h3></summary>
      ${[...byItem.values()].map(g=>`<div class="pgrp">${esc(short(g[0].i.title))}${g[0].i.date?` <span class="words">· publica ${fmtShort(g[0].i.date)}</span>`:""}</div>${g.map(row).join("")}`).join("")}</details>`:"";
   // Idea / Guion / Editar: un solo pendiente por reel
   const stageSec=(stg,icon,title,doneLbl)=>{const its=items.filter(i=>i.stage===stg).sort(byDate);if(!its.length)return "";
@@ -959,8 +959,8 @@ function vPendientes(){
   return `${banner()}<div class="head"><div><div class="eyebrow">Lo que falta en cada reel</div><h1>Pendientes</h1></div>
    <div class="tools"><button class="btn" data-pullplan ${S.pulling?"disabled":""}>${S.pulling?"Trayendo…":"↓ Traer planificación"}</button></div></div>
    <div class="pkpis"><span><b>${nT}</b> tomas por grabar</span><span><b>${nI}</b> guiones por hacer</span><span><b>${nG}</b> guiones por terminar</span><span><b>${nE}</b> por editar</span></div>
-   ${nT+nI+nG+nE?"":`<div class="empty">Nada pendiente.</div>`}
-   ${plan}${grabar}
+   ${plan||`<section class="panel pday"><h3>🎬 Plan de grabación</h3><div class="empty">Sin plan de grabación para hoy. En la noche te pregunto qué se hará mañana y aquí aparece qué grabar.</div></section>`}
+   ${grabar}
    ${stageSec("idea","💡","Hacer guion","✓ Guion hecho")}${stageSec("guion","✏️","Terminar guion","✓ Guion terminado")}${stageSec("editar","✂️","Editar","✓ Editado")}`;
 }
 
