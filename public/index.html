@@ -541,6 +541,7 @@ async function api(path,opts={}){
 }
 const pending=new Map(),timers=new Map(),inflight=new Set();
 function persist(item,immediate){
+  autoStage(item);
   item.updatedAt=Date.now();
   S.items.set(item.id,item);
   pending.set(item.id,item);
@@ -907,51 +908,60 @@ const hasWork=x=>!!((x.toma||"").trim()||(x.voz||"").trim());
 function setSceneState(id,k,st){
   const it=S.items.get(id);if(!it||!Array.isArray(it.scenes)||!it.scenes[k])return;
   const n={...it,scenes:it.scenes.map((x,j)=>j===k?stSet(x,st):x)};syncDerived(n);
-  const left=n.scenes.filter(x=>hasWork(x)&&stOf(x)!=="grabada").length;
-  if(!left&&["idea","guion","grabar"].includes(n.stage)){n.stage="editar";toast(`“${n.title||"Pieza"}” quedó grabada: pasó a Editar`)}
-  else if(st!=="pendiente"&&["idea","guion"].includes(n.stage))n.stage="grabar";
   persist(n,true);render();
 }
+// Regla: un reel en Grabar con todas sus tomas grabadas pasa solo a Editar
+function autoStage(item){
+  if(item.stage!=="grabar"||!Array.isArray(item.scenes)||isSlides(item))return false;
+  const w=item.scenes.filter(hasWork);if(!w.length||w.some(x=>stOf(x)!=="grabada"))return false;
+  item.stage="editar";setTimeout(()=>toast(`“${item.title||"Pieza"}” quedó grabada: pasó a Editar`),0);return true;
+}
+const NEXT_STAGE={idea:"guion",guion:"grabar",editar:"listo"};
+function advanceStage(id){const it=S.items.get(id);if(!it||!NEXT_STAGE[it.stage])return;persist({...it,stage:NEXT_STAGE[it.stage]},true);toast(`Pasó a ${SN[NEXT_STAGE[it.stage]]}`);render()}
 async function pullPlan(){
   if(S.pulling)return;S.pulling=true;render();
   try{const r=await api("/api/sync?only=plan",{method:"POST"});await loadItems();
-    const o=(r.plan?.out||[]);const c=o.reduce((a,x)=>a+(x.created||0),0),u=o.reduce((a,x)=>a+(x.updated||0),0),er=o.find(x=>x.error);
-    toast(er?`Error en la planificación: ${er.error}`:o.length?`Planificación importada: ${c} nuevas, ${u} actualizadas`:"No hay planificación nueva",er?6000:3000)}
+    const o=(r.plan?.out||[]);const c=o.reduce((a,x)=>a+(x.created||0),0),u=o.reduce((a,x)=>a+(x.updated||0),0),dl=o.reduce((a,x)=>a+(x.deleted||0),0),sh=o.reduce((a,x)=>a+(x.scheduled||0),0),er=o.find(x=>x.error);
+    toast(er?`Error en la planificación: ${er.error}`:o.length?`Planificación: ${sh?sh+" tomas para grabar · ":""}${c} nuevas · ${u} actualizadas${dl?` · ${dl} borradas`:""}`:"No hay planificación nueva",er?6000:3500)}
   catch(e){toast("No se pudo traer la planificación")}
   finally{S.pulling=false;render()}
 }
 function vPendientes(){
-  const items=all().filter(i=>i.stage!=="publicado"&&Array.isArray(i.scenes)&&!isSlides(i));
-  const rows=[];items.forEach(i=>i.scenes.forEach((x,k)=>{if(!hasWork(x))return;const st=stOf(x);if(st!=="grabada")rows.push({i,x,k,st})}));
-  const short=t=>{t=String(t||"Sin título");return t.length>42?t.slice(0,40)+"…":t};
+  const items=all().filter(i=>i.stage!=="publicado"&&i.stage!=="listo");
+  const short=t=>{t=String(t||"Sin título");return t.length>48?t.slice(0,46)+"…":t};
+  // Grabar: el pendiente son las tomas que faltan
+  const rows=[];items.filter(i=>i.stage==="grabar"&&Array.isArray(i.scenes)&&!isSlides(i)).forEach(i=>i.scenes.forEach((x,k)=>{if(!hasWork(x))return;const st=stOf(x);if(st!=="grabada")rows.push({i,x,k,st})}));
   const btn=(r,st,label,cls="")=>`<button class="pbtn ${cls}" data-pst="${r.i.id}|${r.k}|${st}">${label}</button>`;
   const row=r=>`<div class="prow st-${r.st}"><div class="pm">
-     <div class="pt">${r.st==="falta_voz"?`<span class="pill">Falta voz</span>`:""}${esc(r.x.toma||"Tú a cámara")}${r.x.dur?` <span class="words">· ${+r.x.dur}s</span>`:""}</div>
+     <div class="pt">${r.st==="falta_voz"?`<span class="pill">Falta voz</span>`:r.st==="otro_panel"?`<span class="pill">🔁 Otro panel</span>`:""}${esc(r.x.toma||"Tú a cámara")}${r.x.dur?` <span class="words">· ${+r.x.dur}s</span>`:""}</div>
      ${r.x.voz?`<div class="pv">🎙 “${esc(r.x.voz)}”</div>`:`<div class="pv words">(sin voz)</div>`}
      <button class="ptag" data-open="${r.i.id}">${esc(short(r.i.title))}</button></div>
     <div class="pa">${r.st==="falta_voz"?btn(r,"grabada","✓ Voz lista","ok"):btn(r,"grabada","✓ Grabada","ok")+btn(r,"falta_voz","🎙 Falta voz")}
      ${r.st!=="otro_dia"?btn(r,"otro_dia","⏳"):btn(r,"pendiente","○")}</div></div>`;
-  // Plan por día y momento (lo que armamos la noche anterior)
-  const planned=rows.filter(r=>r.x.mom);const byDay=new Map();
-  planned.forEach(r=>{const d=r.i.recDate||"";if(!byDay.has(d))byDay.set(d,new Map());const m=byDay.get(d);const key=r.x.mom;if(!m.has(key))m.set(key,[]);m.get(key).push(r)});
-  const days=[...byDay.keys()].sort();
-  const dayLbl=d=>!d?"Sin fecha":d===TODAY?"Hoy":d<TODAY?`${fmtShort(d)} · atrasado`:fmtShort(d);
-  const plan=days.map(d=>{const m=byDay.get(d);const groups=[...m.entries()].sort((a,b)=>Math.min(...a[1].map(r=>+r.x.ord||999))-Math.min(...b[1].map(r=>+r.x.ord||999)));
+  // Plan de grabación del día (lo que elegimos la noche anterior)
+  const planned=rows.filter(r=>r.x.mom&&r.i.recDate);const byDay=new Map();
+  planned.forEach(r=>{const d=r.i.recDate;if(!byDay.has(d))byDay.set(d,new Map());const m=byDay.get(d);if(!m.has(r.x.mom))m.set(r.x.mom,[]);m.get(r.x.mom).push(r)});
+  const dayLbl=d=>d===TODAY?"Hoy":d<TODAY?`${fmtShort(d)} · atrasado`:fmtShort(d);
+  const plan=[...byDay.keys()].sort().map(d=>{const groups=[...byDay.get(d).entries()].sort((a,b)=>Math.min(...a[1].map(r=>+r.x.ord||999))-Math.min(...b[1].map(r=>+r.x.ord||999)));
     groups.forEach(g=>g[1].sort((a,b)=>(+a.x.ord||999)-(+b.x.ord||999)));
-    return `<section class="panel pday ${d&&d<TODAY?"late":""}"><h3>Plan de grabación · ${dayLbl(d)} <small>${groups.reduce((a,g)=>a+g[1].length,0)} tomas</small></h3>
+    return `<section class="panel pday ${d<TODAY?"late":""}"><h3>🎬 Plan de grabación · ${dayLbl(d)} <small>${groups.reduce((a,g)=>a+g[1].length,0)} tomas</small></h3>
      ${groups.map(([mom,rs])=>`<div class="pgrp">${esc(mom)}</div>${rs.map(row).join("")}`).join("")}</section>`}).join("");
-  const rest=rows.filter(r=>!r.x.mom);
-  const sect=(st,title,open)=>{const rs=rest.filter(r=>r.st===st);if(!rs.length)return "";
-    const byItem=new Map();rs.forEach(r=>{if(!byItem.has(r.i.id))byItem.set(r.i.id,[]);byItem.get(r.i.id).push(r)});
-    return `<details class="panel pdet" ${open?"open":""}><summary><h3>${title} <small>${rs.length}</small></h3></summary>
-     ${[...byItem.values()].map(g=>`<div class="pgrp">${esc(short(g[0].i.title))}${g[0].i.date?` <span class="words">· publica ${fmtShort(g[0].i.date)}</span>`:""}</div>${g.map(row).join("")}`).join("")}</details>`};
-  const n=st=>rows.filter(r=>r.st===st).length;
-  return `${banner()}<div class="head"><div><div class="eyebrow">Contenido por grabar</div><h1>Pendientes</h1></div>
+  // Todas las tomas por grabar, por reel
+  const rest=rows.filter(r=>!(r.x.mom&&r.i.recDate));const byItem=new Map();rest.forEach(r=>{if(!byItem.has(r.i.id))byItem.set(r.i.id,[]);byItem.get(r.i.id).push(r)});
+  const grabar=byItem.size?`<details class="panel pdet" ${plan?"":"open"}><summary><h3>🎥 Por grabar <small>${rest.length} tomas · ${byItem.size} reels</small></h3></summary>
+     ${[...byItem.values()].map(g=>`<div class="pgrp">${esc(short(g[0].i.title))}${g[0].i.date?` <span class="words">· publica ${fmtShort(g[0].i.date)}</span>`:""}</div>${g.map(row).join("")}`).join("")}</details>`:"";
+  // Idea / Guion / Editar: un solo pendiente por reel
+  const stageSec=(stg,icon,title,doneLbl)=>{const its=items.filter(i=>i.stage===stg).sort(byDate);if(!its.length)return "";
+    return `<section class="panel pdet"><h3>${icon} ${title} <small>${its.length}</small></h3>${its.map(i=>`<div class="prow"><div class="pm"><div class="pt">${esc(i.title||"Sin título")}</div>
+      ${i.date?`<div class="pv">Se publica ${fmtShort(i.date)}${i.date<TODAY?" · atrasado":""}</div>`:""}<button class="ptag" data-open="${i.id}">Abrir</button></div>
+      <div class="pa"><button class="pbtn ok" data-adv="${i.id}">${doneLbl}</button></div></div>`).join("")}</section>`};
+  const nT=rows.length,nI=items.filter(i=>i.stage==="idea").length,nG=items.filter(i=>i.stage==="guion").length,nE=items.filter(i=>i.stage==="editar").length;
+  return `${banner()}<div class="head"><div><div class="eyebrow">Lo que falta en cada reel</div><h1>Pendientes</h1></div>
    <div class="tools"><button class="btn" data-pullplan ${S.pulling?"disabled":""}>${S.pulling?"Trayendo…":"↓ Traer planificación"}</button></div></div>
-   <div class="pkpis"><span><b>${n("pendiente")}</b> tomas</span><span><b>${n("falta_voz")}</b> voces</span><span><b>${n("otro_panel")}</b> 🔁 otro panel</span><span><b>${n("otro_dia")}</b> ⏳ otro día</span></div>
-   ${rows.length?"":`<div class="empty">Nada pendiente por grabar. La planificación de cada noche aparece aquí.</div>`}
-   ${plan}
-   ${sect("falta_voz","🎙 Voces por grabar",true)}${sect("pendiente","○ Otras tomas pendientes",true)}${sect("otro_panel","🔁 Cuando haya otro panel",false)}${sect("otro_dia","⏳ Otro día",false)}`;
+   <div class="pkpis"><span><b>${nT}</b> tomas por grabar</span><span><b>${nI}</b> guiones por hacer</span><span><b>${nG}</b> guiones por terminar</span><span><b>${nE}</b> por editar</span></div>
+   ${nT+nI+nG+nE?"":`<div class="empty">Nada pendiente.</div>`}
+   ${plan}${grabar}
+   ${stageSec("idea","💡","Hacer guion","✓ Guion hecho")}${stageSec("guion","✏️","Terminar guion","✓ Guion terminado")}${stageSec("editar","✂️","Editar","✓ Editado")}`;
 }
 
 /* ---------- guion por escenas ---------- */
@@ -1531,6 +1541,7 @@ document.addEventListener("click",ev=>{
   if(d.view){go(d.view);return}
   if(d.pst){const [id,k,st]=d.pst.split("|");setSceneState(id,+k,st);return}
   if(d.pullplan!==undefined){pullPlan();return}
+  if(d.adv){advanceStage(d.adv);return}
   if(d.new!==undefined){openEditor(null,S.view==="calendario"?{date:S.selDay}:{});return}
   if(d.newdate){openEditor(null,{date:d.newdate});return}
   if(d.newstage){openEditor(null,{stage:d.newstage});return}
