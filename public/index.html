@@ -449,6 +449,9 @@ details summary{cursor:pointer;font-weight:600;font-size:13px;padding:4px 0}
 /* pendientes */
 .scene .sh .stsel,.stsel{width:auto;flex:0 0 auto;font:inherit;font-size:12px;padding:3px 6px;border-radius:8px;background:transparent;color:inherit;border:1px solid var(--line,#333)}
 .stsel.st-grabada{color:var(--ok,#7bc48a)}.stsel.st-falta_voz{color:#e0b34f}.stsel.st-otro_dia,.stsel.st-otro_panel{opacity:.75}
+.scdate{display:inline-flex;align-items:center;gap:3px;font-size:12px;opacity:.55;border:1px solid var(--line);border-radius:8px;padding:0 4px}
+.scdate.on{opacity:1;border-color:var(--gold)}
+.scene .sh .scdate input{width:auto;min-width:0;padding:3px 2px;border:0;background:transparent;font:inherit;font-size:12px;color:inherit}
 .scene .sh .mom{font-size:11px;opacity:.6;margin-left:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:40%}
 .pkpis{display:flex;gap:18px;flex-wrap:wrap;margin:0 0 16px;font-size:13px;opacity:.85}.pkpis b{font-size:18px;margin-right:4px}
 .pday,.pdet{margin-bottom:16px}.pgrp.carry{color:var(--bad,#d66);opacity:1}.pday.late h3{color:var(--bad)}
@@ -489,10 +492,18 @@ const FORMATS=[["reel","Reel"],["carrusel","Carrusel"],["post","Post"],["story",
 const PLATFORMS=[["ig","Instagram"],["fb","Facebook"],["tiktok","TikTok"],["yt","YouTube"]];
 const REC_STAGES=["grabar","editar"],STAGE_IX=Object.fromEntries(["idea","guion","grabar","editar","listo","publicado"].map((x,k)=>[x,k]));
 const recDone=i=>STAGE_IX[i.stage]>STAGE_IX.grabar;
-function evtsOn(ds,items){const out=[];items.forEach(i=>{if(i.recDate===ds)out.push({i,kind:"rec"});if(i.date===ds)out.push({i,kind:"pub"})});
+// Fechas de grabación: cada escena puede tener la suya (x.rd); si no, usa la de la pieza
+const scWork=x=>!!((x.toma||"").trim()||(x.voz||"").trim());
+function recDays(i){
+  const sc=Array.isArray(i.scenes)&&i.format!=="carrusel"?i.scenes:[];
+  if(!sc.some(x=>x.rd))return i.recDate?[{d:i.recDate,ks:null,done:recDone(i)}]:[];
+  const m=new Map();sc.forEach((x,k)=>{if(!scWork(x)&&!x.rd)return;const d=x.rd||i.recDate;if(!d)return;if(!m.has(d))m.set(d,[]);m.get(d).push(k)});
+  return [...m.entries()].sort((a,b)=>a[0].localeCompare(b[0])).map(([d,ks])=>({d,ks,done:recDone(i)||ks.every(k=>sc[k].d)}));
+}
+function evtsOn(ds,items){const out=[];items.forEach(i=>{recDays(i).forEach(r=>{if(r.d===ds)out.push({i,kind:"rec",ks:r.ks,done:r.done,from:r.d})});if(i.date===ds)out.push({i,kind:"pub"})});
   const tm=x=>(x.kind==="rec"?x.i.recTime:x.i.time)||"";return out.sort((a,b)=>tm(a).localeCompare(tm(b))||(a.kind==="rec"?-1:1))}
 function evMini(ev,drag){const i=ev.i,rec=ev.kind==="rec",tm=rec?i.recTime:i.time;
-  return `<button class="mini ${rec?"rec":"pub"} ${rec&&recDone(i)?"done":""}" ${drag?`draggable="true" data-drag="${i.id}" data-dk="${ev.kind}"`:""} data-open="${i.id}" title="${rec?"Grabar":"Publicar"}: ${esc(i.title||"")}"><span class="ico">${rec?"🎥":"↑"}</span><span>${tm?`<b style="font-family:var(--f-mono);font-size:10px">${esc(tm)}</b> `:""}${esc(i.title||"Sin título")}</span></button>`}
+  return `<button class="mini ${rec?"rec":"pub"} ${rec&&ev.done?"done":""}" ${drag?`draggable="true" data-drag="${i.id}" data-dk="${ev.kind}" data-from="${ev.from||""}"`:""} data-open="${i.id}" title="${rec?"Grabar":"Publicar"}: ${esc(i.title||"")}"><span class="ico">${rec?"🎥":"↑"}</span><span>${tm?`<b style="font-family:var(--f-mono);font-size:10px">${esc(tm)}</b> `:""}${esc(i.title||"Sin título")}${rec&&ev.ks?` <b style="font-family:var(--f-mono);font-size:10px;opacity:.7">· ${ev.ks.length===1?"esc. "+(ev.ks[0]+1):ev.ks.length+" esc."}</b>`:""}</span></button>`}
 const evDot=ev=>ev.kind==="rec"?`<i class="dot recdot"></i>`:`<i class="dot st-${ev.i.stage}"></i>`;
 const DATE_STAGES=["listo","publicado"],SHOT_FORMATS=["reel","story"],SHOT_TYPES=["A-roll","B-roll","Detalle","Antes/después","Timelapse"];
 const netsOf=i=>Array.isArray(i.platforms)&&i.platforms.length?i.platforms:(i.platform?[i.platform]:[]);
@@ -703,9 +714,9 @@ function vCalendario(){
       ${its.slice(0,3).map(ev=>evMini(ev,true)).join("")}
       <div class="dots">${its.slice(0,5).map(evDot).join("")}</div></div>`}).join("");
   const dayEv=evtsOn(S.selDay,items),dayRec=dayEv.filter(x=>x.kind==="rec"),dayPub=dayEv.filter(x=>x.kind==="pub");
-  const toRec=all().filter(i=>i.stage==="grabar"&&!i.recDate);
+  const toRec=all().filter(i=>i.stage==="grabar"&&!recDays(i).length);
   const undated=all().filter(i=>DATE_STAGES.includes(i.stage)&&i.stage!=="publicado"&&!i.date);
-  const dayRow=(ev)=>{const i=ev.i,rec=ev.kind==="rec";return `<button class="row" data-open="${i.id}"><span class="when">${esc((rec?i.recTime:i.time)||"—")}</span><span class="t" ${rec&&recDone(i)?'style="text-decoration:line-through;color:var(--muted)"':""}>${esc(i.title||"Sin título")}</span>${fchip(i.format)}</button>`};
+  const dayRow=(ev)=>{const i=ev.i,rec=ev.kind==="rec";return `<button class="row" data-open="${i.id}"><span class="when">${esc((rec?i.recTime:i.time)||"—")}</span><span class="t" ${rec&&ev.done?'style="text-decoration:line-through;color:var(--muted)"':""}>${esc(i.title||"Sin título")}${rec&&ev.ks?` <span class="words">· escenas ${ev.ks.map(k=>k+1).join(", ")}</span>`:""}</span>${fchip(i.format)}</button>`};
   return `${banner()}<div class="head"><div><div class="eyebrow">Calendario de contenido</div><h1>${MES[m.getMonth()][0].toUpperCase()+MES[m.getMonth()].slice(1)} <em>${m.getFullYear()}</em></h1></div>
    <div class="tools"><div class="seg">${[["todos","Todo"],...FORMATS].map(([k,n])=>`<button data-calfmt="${k}" aria-pressed="${S.calFmt===k}">${n}</button>`).join("")}</div>
    <button class="btn" data-mnav="-1" aria-label="Mes anterior">‹</button><button class="btn" data-mnav="0">Hoy</button><button class="btn" data-mnav="1" aria-label="Mes siguiente">›</button></div></div>
@@ -724,7 +735,7 @@ function card(i){
    <div class="meta">${fchip(i.format)}<span class="chip">${esc(i.pillar||"")}</span>${i.example?`<span class="example">EJEMPLO</span>`:""}</div>
    <h4>${esc(i.title||"Sin título")}</h4>
    ${progCount(i).t?`<div class="prog"><i style="width:${p*100}%"></i></div>`:""}
-   <div class="foot"><span>${REC_STAGES.includes(i.stage)&&i.stage==="grabar"?(i.recDate?`🎥 ${fmtShort(i.recDate)}${i.recTime?" · "+esc(i.recTime):""}`:"🎥 Sin fecha de grabación"):`${fmtShort(i.date)}${i.time?" · "+esc(i.time):""}`}</span><span>${(pc=>pc.t?`${pc.d}/${pc.t}${pc.u?" "+pc.u:""}`:"")(progCount(i))}</span></div></button>`;
+   <div class="foot"><span>${REC_STAGES.includes(i.stage)&&i.stage==="grabar"?((rd=>rd.length?`🎥 ${fmtShort((rd.find(r=>!r.done)||rd[0]).d)}${rd.length>1?` +${rd.length-1}`:i.recTime?" · "+esc(i.recTime):""}`:"🎥 Sin fecha de grabación")(recDays(i))):`${fmtShort(i.date)}${i.time?" · "+esc(i.time):""}`}</span><span>${(pc=>pc.t?`${pc.d}/${pc.t}${pc.u?" "+pc.u:""}`:"")(progCount(i))}</span></div></button>`;
 }
 function vPipeline(){
   const items=all();
@@ -937,14 +948,15 @@ function vPendientes(){
   const rows=[];items.filter(i=>i.stage==="grabar"&&Array.isArray(i.scenes)&&!isSlides(i)).forEach(i=>i.scenes.forEach((x,k)=>{if(!hasWork(x))return;const st=stOf(x);if(st!=="grabada")rows.push({i,x,k,st})}));
   const btn=(r,st,label,cls="")=>`<button class="pbtn ${cls}" data-pst="${r.i.id}|${r.k}|${st}">${label}</button>`;
   const row=r=>`<div class="prow st-${r.st}"><div class="pm">
-     <div class="pt">${r.st==="falta_voz"?`<span class="pill">Falta voz</span>`:r.st==="otro_panel"?`<span class="pill">🔁 Otro panel</span>`:""}${esc(r.x.toma||"Tú a cámara")}${r.x.dur?` <span class="words">· ${+r.x.dur}s</span>`:""}</div>
+     <div class="pt">${r.st==="falta_voz"?`<span class="pill">Falta voz</span>`:r.st==="otro_panel"?`<span class="pill">🔁 Otro panel</span>`:""}${esc(r.x.toma||"Tú a cámara")}${r.x.dur?` <span class="words">· ${+r.x.dur}s</span>`:""}${r.x.rd&&r.x.rd>TODAY?` <span class="words">· 🎥 ${fmtShort(r.x.rd)}</span>`:""}</div>
      ${r.x.voz?`<div class="pv">🎙 “${esc(r.x.voz)}”</div>`:`<div class="pv words">(sin voz)</div>`}
      <button class="ptag" data-open="${r.i.id}">${esc(short(r.i.title))}</button></div>
     <div class="pa">${r.st==="falta_voz"?btn(r,"grabada","✓ Voz lista","ok"):btn(r,"grabada","✓ Grabada","ok")+btn(r,"falta_voz","🎙 Falta voz")}
      ${r.st!=="otro_dia"?btn(r,"otro_dia","⏳"):btn(r,"pendiente","○")}</div></div>`;
   // Plan de grabación del día (lo que elegimos la noche anterior)
   // Solo el día presente (lo de días pasados que no se grabó también cuenta como hoy)
-  const planned=rows.filter(r=>r.x.mom&&r.i.recDate&&r.i.recDate<=TODAY).map(r=>({...r,i:{...r.i,recDate:TODAY}}));const byDay=new Map();
+  const effD=r=>r.x.rd||r.i.recDate,isToday=r=>!!((r.x.mom||r.x.rd)&&effD(r)&&effD(r)<=TODAY);
+  const planned=rows.filter(isToday).map(r=>({...r,i:{...r.i,recDate:TODAY},x:{...r.x,mom:r.x.mom||(r.x.rd<TODAY?"0 · Quedó pendiente del "+fmtShort(r.x.rd):"📅 Con fecha de hoy")}}));const byDay=new Map();
   planned.forEach(r=>{const d=r.i.recDate;if(!byDay.has(d))byDay.set(d,new Map());const m=byDay.get(d);if(!m.has(r.x.mom))m.set(r.x.mom,[]);m.get(r.x.mom).push(r)});
   const dayLbl=d=>d===TODAY?"Hoy":d<TODAY?`${fmtShort(d)} · atrasado`:fmtShort(d);
   const plan=[...byDay.keys()].sort().map(d=>{const groups=[...byDay.get(d).entries()].sort((a,b)=>Math.min(...a[1].map(r=>+r.x.ord||999))-Math.min(...b[1].map(r=>+r.x.ord||999)));
@@ -952,8 +964,8 @@ function vPendientes(){
     return `<section class="panel pday ${d<TODAY?"late":""}"><h3>🎬 Grabar hoy <small>${groups.reduce((a,g)=>a+g[1].length,0)} tomas</small></h3>
      ${groups.map(([mom,rs])=>`<div class="pgrp ${mom.startsWith("0 · Quedó")?"carry":""}">${esc(mom.startsWith("0 · ")?"↪ "+mom.slice(4):mom)}</div>${rs.map(row).join("")}`).join("")}</section>`}).join("");
   // Todas las tomas por grabar, por reel
-  const rest=rows.filter(r=>!(r.x.mom&&r.i.recDate&&r.i.recDate<=TODAY));const byItem=new Map();rest.forEach(r=>{if(!byItem.has(r.i.id))byItem.set(r.i.id,[]);byItem.get(r.i.id).push(r)});
-  const grabar=byItem.size?`<details class="panel pdet"><summary><h3>📦 Resto de tomas por grabar <small>${rest.length} tomas · ${byItem.size} reels · sin día asignado</small></h3></summary>
+  const rest=rows.filter(r=>!isToday(r));const byItem=new Map();rest.forEach(r=>{if(!byItem.has(r.i.id))byItem.set(r.i.id,[]);byItem.get(r.i.id).push(r)});
+  const grabar=byItem.size?`<details class="panel pdet"><summary><h3>📦 Resto de tomas por grabar <small>${rest.length} tomas · ${byItem.size} reels · sin grabar hoy</small></h3></summary>
      ${[...byItem.values()].map(g=>`<div class="pgrp">${esc(short(g[0].i.title))}${g[0].i.date?` <span class="words">· publica ${fmtShort(g[0].i.date)}</span>`:""}</div>${g.map(row).join("")}`).join("")}</details>`:"";
   // Idea / Guion / Editar: un solo pendiente por reel
   const stageSec=(stg,icon,title,doneLbl)=>{const its=items.filter(i=>i.stage===stg).sort(byDate);if(!its.length)return "";
@@ -1002,6 +1014,7 @@ function sceneEditor(e){
    <div class="sh"><b>${k+1}</b>${x.rc?`<small>${esc(x.rc)}</small>`:sceneTag(sc,k,sl)?`<small>${sceneTag(sc,k,sl)}</small>`:""}${x.mom&&!sl?`<span class="mom">${esc(x.mom)}</span>`:""}
     ${sl?"":`<span class="tm">${times[k]}</span><label class="dur"><input id="scs-${k}" data-scs="${k}" type="number" min="1" max="120" inputmode="numeric" value="${+x.dur||""}" aria-label="Segundos">s</label>`}
     <span class="grow"></span>
+    ${sl?"":`<label class="scdate${x.rd?" on":""}" title="Fecha de grabación de esta escena (vacía = la de la pieza)">🎥<input type="date" id="scr-${k}" data-scr="${k}" value="${esc(x.rd||"")}" aria-label="Fecha de grabación de la escena"></label>`}
     ${sl?"":`<select class="stsel st-${stOf(x)}" id="scst-${k}" data-scst="${k}" aria-label="Estado de la toma">${ST.map(([v,ic,n])=>`<option value="${v}" ${stOf(x)===v?"selected":""}>${ic} ${n}</option>`).join("")}</select>`}
     <button class="x" data-scm="${k}:-1" aria-label="Subir" ${k===0?"disabled":""}>↑</button><button class="x" data-scm="${k}:1" aria-label="Bajar" ${k===sc.length-1?"disabled":""}>↓</button><button class="x" data-scx="${k}" aria-label="Quitar">×</button></div>
    ${sl?"":`<label class="sf"><span>🎙 Voz</span><textarea id="scv-${k}" data-scv="${k}" rows="2" placeholder="${k===0?"La frase de los primeros 3 segundos":"Lo que dices"}">${esc(x.voz)}</textarea></label>`}
@@ -1019,7 +1032,7 @@ function sceneEditor(e){
 function readScenes(e){
   if(!document.querySelector("[data-scv],[data-sct]"))return;
   const g=(a,k)=>document.getElementById(`${a}-${k}`);
-  e.scenes=e.scenes.map((x,k)=>({...x,voz:g("scv",k)?.value??x.voz,toma:g("sct",k)?.value??x.toma,k:g("sck",k)?.value??x.k,ost:g("sco",k)?.value??x.ost,dur:g("scs",k)?(+g("scs",k).value||0):x.dur}));
+  e.scenes=e.scenes.map((x,k)=>({...x,voz:g("scv",k)?.value??x.voz,toma:g("sct",k)?.value??x.toma,k:g("sck",k)?.value??x.k,ost:g("sco",k)?.value??x.ost,dur:g("scs",k)?(+g("scs",k).value||0):x.dur,rd:g("scr",k)?g("scr",k).value:(x.rd||"")})).map(x=>{if(!x.rd)delete x.rd;return x});
   syncDerived(e);
 }
 
@@ -1594,6 +1607,7 @@ document.addEventListener("change",ev=>{
   if(el.dataset.scd!==undefined&&S.editing){readEditor();const j=+el.dataset.scd;S.editing.scenes[j]=stSet(S.editing.scenes[j],el.checked?"grabada":"pendiente");syncDerived(S.editing);renderEditor();return}
   if(el.dataset.scst!==undefined&&S.editing){readEditor();const j=+el.dataset.scst;S.editing.scenes[j]=stSet(S.editing.scenes[j],el.value);syncDerived(S.editing);renderEditor();return}
   if(el.dataset.scs!==undefined&&S.editing){readEditor();renderEditor();return}
+  if(el.dataset.scr!==undefined&&S.editing){readEditor();renderEditor();return}
   if(el.dataset.sh!==undefined&&S.editing){readEditor();S.editing.shots[+el.dataset.sh].d=el.checked;renderEditor();return}
   if(el.dataset.ck!==undefined&&S.editing){readEditor();const c=S.editing.checklist[+el.dataset.ck];c.d=el.checked;
     if(c.d&&/program/i.test(c.t)&&["idea","guion","grabar","editar"].includes(S.editing.stage))S.editing.stage="listo";renderEditor();return}
@@ -1609,7 +1623,7 @@ document.addEventListener("input",ev=>{
 });
 document.addEventListener("keydown",ev=>{if(ev.key==="Escape"){if(pr){pr.querySelector("[data-pclose]").click();return}if(S.editing)closeEditor()}});
 /* arrastrar: lap (drag & drop) y cel (mantener presionado y arrastrar) */
-let dragId=null;
+let dragId=null,dragFrom="";
 let dragKind="pub";
 function beforeCard(col,y){const cards=[...col.querySelectorAll(".card[data-drag]")].filter(c=>c.dataset.drag!==dragId);
   return cards.find(c=>{const r=c.getBoundingClientRect();return y<r.top+r.height/2})||null}
@@ -1627,11 +1641,14 @@ function doDrop(z,y){
     list.forEach((x,k)=>{if(x.id===it.id||x.order!==k)persist({...(x.id===it.id?{...it,stage}:S.items.get(x.id)),order:k},true)});
     if(it.stage!==stage)toast(`→ ${SN[stage]}`);
   }
-  if(z.dataset.cell&&kind==="rec"&&it.recDate!==z.dataset.cell){persist({...it,recDate:z.dataset.cell},true);toast(`Grabación: ${fmtShort(z.dataset.cell)}`)}
+  if(z.dataset.cell&&kind==="rec"){const to=z.dataset.cell,from=dragFrom||it.recDate;
+    if(from!==to){const sc=Array.isArray(it.scenes)?it.scenes:[],per=sc.some(x=>x.rd);
+      const nx={...it};if(per){nx.scenes=sc.map(x=>(x.rd||it.recDate)===from&&(x.rd||scWork(x))?{...x,rd:to}:x);if(it.recDate===from&&!nx.scenes.some(x=>!x.rd&&scWork(x)))nx.recDate=to}else nx.recDate=to;
+      persist(nx,true);toast(`Grabación: ${fmtShort(to)}`)}}
   else if(z.dataset.cell&&kind!=="rec"&&it.date!==z.dataset.cell){persist({...it,date:z.dataset.cell},true);toast(`Publicación: ${fmtShort(z.dataset.cell)}`)}
   render();
 }
-document.addEventListener("dragstart",ev=>{const t=ev.target.closest("[data-drag]");if(!t)return;dragId=t.dataset.drag;dragKind=t.dataset.dk||"pub";ev.dataTransfer.effectAllowed="move";try{ev.dataTransfer.setData("text/plain",dragId)}catch(e){}});
+document.addEventListener("dragstart",ev=>{const t=ev.target.closest("[data-drag]");if(!t)return;dragId=t.dataset.drag;dragKind=t.dataset.dk||"pub";dragFrom=t.dataset.from||"";ev.dataTransfer.effectAllowed="move";try{ev.dataTransfer.setData("text/plain",dragId)}catch(e){}});
 document.addEventListener("dragover",ev=>{const z=ev.target.closest("[data-col],[data-cell]");if(!z||!dragId)return;ev.preventDefault();markDrop(z,ev.clientY)});
 document.addEventListener("dragleave",ev=>{const z=ev.target.closest("[data-col],[data-cell]");if(z&&!z.contains(ev.relatedTarget))z.classList.remove("drop")});
 document.addEventListener("drop",ev=>{const z=ev.target.closest("[data-col],[data-cell]");if(!z||!dragId)return;ev.preventDefault();doDrop(z,ev.clientY)});
@@ -1641,7 +1658,7 @@ document.addEventListener("dragend",()=>{dragId=null;clearDrop()});
   const cancel=()=>{clearTimeout(timer);timer=null;start=null;src=null};
   document.addEventListener("pointerdown",ev=>{if(ev.pointerType==="mouse")return;const t=ev.target.closest("[data-drag]");if(!t)return;
     start={x:ev.clientX,y:ev.clientY};src=t;
-    timer=setTimeout(()=>{active=true;dragId=t.dataset.drag;dragKind=t.dataset.dk||"pub";
+    timer=setTimeout(()=>{active=true;dragId=t.dataset.drag;dragKind=t.dataset.dk||"pub";dragFrom=t.dataset.from||"";
       const r=t.getBoundingClientRect();ghost=t.cloneNode(true);ghost.classList.add("dragghost");ghost.style.width=r.width+"px";ghost.style.left=r.left+"px";ghost.style.top=r.top+"px";
       ghost.dataset.dx=start.x-r.left;ghost.dataset.dy=start.y-r.top;document.body.appendChild(ghost);t.classList.add("dragging");try{navigator.vibrate?.(15)}catch(e){}},350)},{passive:true});
   document.addEventListener("pointermove",ev=>{if(!start)return;
