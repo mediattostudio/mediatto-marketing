@@ -939,15 +939,16 @@ function vPendientes(){
     <div class="pa">${r.st==="falta_voz"?btn(r,"grabada","✓ Voz lista","ok"):btn(r,"grabada","✓ Grabada","ok")+btn(r,"falta_voz","🎙 Falta voz")}
      ${r.st!=="otro_dia"?btn(r,"otro_dia","⏳"):btn(r,"pendiente","○")}</div></div>`;
   // Plan de grabación del día (lo que elegimos la noche anterior)
-  const planned=rows.filter(r=>r.x.mom&&r.i.recDate);const byDay=new Map();
+  // Solo el día presente (lo de días pasados que no se grabó también cuenta como hoy)
+  const planned=rows.filter(r=>r.x.mom&&r.i.recDate&&r.i.recDate<=TODAY).map(r=>({...r,i:{...r.i,recDate:TODAY}}));const byDay=new Map();
   planned.forEach(r=>{const d=r.i.recDate;if(!byDay.has(d))byDay.set(d,new Map());const m=byDay.get(d);if(!m.has(r.x.mom))m.set(r.x.mom,[]);m.get(r.x.mom).push(r)});
   const dayLbl=d=>d===TODAY?"Hoy":d<TODAY?`${fmtShort(d)} · atrasado`:fmtShort(d);
   const plan=[...byDay.keys()].sort().map(d=>{const groups=[...byDay.get(d).entries()].sort((a,b)=>Math.min(...a[1].map(r=>+r.x.ord||999))-Math.min(...b[1].map(r=>+r.x.ord||999)));
     groups.forEach(g=>g[1].sort((a,b)=>(+a.x.ord||999)-(+b.x.ord||999)));
-    return `<section class="panel pday ${d<TODAY?"late":""}"><h3>🎬 Plan de grabación · ${dayLbl(d)} <small>${groups.reduce((a,g)=>a+g[1].length,0)} tomas</small></h3>
+    return `<section class="panel pday ${d<TODAY?"late":""}"><h3>🎬 Grabar hoy <small>${groups.reduce((a,g)=>a+g[1].length,0)} tomas</small></h3>
      ${groups.map(([mom,rs])=>`<div class="pgrp ${mom.startsWith("0 · Quedó")?"carry":""}">${esc(mom.startsWith("0 · ")?"↪ "+mom.slice(4):mom)}</div>${rs.map(row).join("")}`).join("")}</section>`}).join("");
   // Todas las tomas por grabar, por reel
-  const rest=rows.filter(r=>!(r.x.mom&&r.i.recDate));const byItem=new Map();rest.forEach(r=>{if(!byItem.has(r.i.id))byItem.set(r.i.id,[]);byItem.get(r.i.id).push(r)});
+  const rest=rows.filter(r=>!(r.x.mom&&r.i.recDate&&r.i.recDate<=TODAY));const byItem=new Map();rest.forEach(r=>{if(!byItem.has(r.i.id))byItem.set(r.i.id,[]);byItem.get(r.i.id).push(r)});
   const grabar=byItem.size?`<details class="panel pdet"><summary><h3>📦 Resto de tomas por grabar <small>${rest.length} tomas · ${byItem.size} reels · sin día asignado</small></h3></summary>
      ${[...byItem.values()].map(g=>`<div class="pgrp">${esc(short(g[0].i.title))}${g[0].i.date?` <span class="words">· publica ${fmtShort(g[0].i.date)}</span>`:""}</div>${g.map(row).join("")}`).join("")}</details>`:"";
   // Idea / Guion / Editar: un solo pendiente por reel
@@ -959,7 +960,7 @@ function vPendientes(){
   return `${banner()}<div class="head"><div><div class="eyebrow">Lo que falta en cada reel</div><h1>Pendientes</h1></div>
    <div class="tools"><button class="btn" data-pullplan ${S.pulling?"disabled":""}>${S.pulling?"Trayendo…":"↓ Traer planificación"}</button></div></div>
    <div class="pkpis"><span><b>${nT}</b> tomas por grabar</span><span><b>${nI}</b> guiones por hacer</span><span><b>${nG}</b> guiones por terminar</span><span><b>${nE}</b> por editar</span></div>
-   ${plan||`<section class="panel pday"><h3>🎬 Plan de grabación</h3><div class="empty">Sin plan de grabación para hoy. En la noche te pregunto qué se hará mañana y aquí aparece qué grabar.</div></section>`}
+   ${plan||`<section class="panel pday"><h3>🎬 Grabar hoy</h3><div class="empty">Hoy no hay nada planeado para grabar. En la noche te pregunto qué se hará mañana y mañana aparece aquí.</div></section>`}
    ${grabar}
    ${stageSec("idea","💡","Hacer guion","✓ Guion hecho")}${stageSec("guion","✏️","Terminar guion","✓ Guion terminado")}${stageSec("editar","✂️","Editar","✓ Editado")}`;
 }
