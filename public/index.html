@@ -632,7 +632,11 @@ const localDay=t=>iso(new Date(t));
 const ago=t=>{if(!t)return"nunca";const m=Math.round((Date.now()-t)/6e4);return m<1?"hace un momento":m<60?`hace ${m} min`:m<1440?`hace ${Math.round(m/60)} h`:`hace ${Math.round(m/1440)} d`};
 const colSort=(a,b)=>((a.order??1e9)-(b.order??1e9))||((a.createdAt||0)-(b.createdAt||0));
 const byDate=(a,b)=>(a.date||"9999").localeCompare(b.date||"9999")||(a.time||"").localeCompare(b.time||"");
-const progress=i=>{const c=i.checklist||[];return c.length?c.filter(x=>x.d).length/c.length:0};
+// Avance de una pieza: si tiene guion por escenas, tomas grabadas / tomas reales; si no, el checklist
+const progCount=i=>{const sc=Array.isArray(i.scenes)&&!isSlides(i)?i.scenes.filter(x=>((x.toma||"").trim()||(x.voz||"").trim())):[];
+  if(sc.length)return{d:sc.filter(x=>(x.st||(x.d?"grabada":"pendiente"))==="grabada").length,t:sc.length,u:"tomas"};
+  const c=i.checklist||[];return{d:c.filter(x=>x.d).length,t:c.length,u:""}};
+const progress=i=>{const p=progCount(i);return p.t?p.d/p.t:0};
 const fchip=f=>`<span class="chip fmt-${esc(f)}">${esc((FORMATS.find(x=>x[0]===f)||[f,f])[1])}</span>`;
 function newItem(over={}){
   const fmt=over.format||"reel";
@@ -719,8 +723,8 @@ function card(i){
   return `<button class="card" draggable="true" data-drag="${i.id}" data-open="${i.id}">
    <div class="meta">${fchip(i.format)}<span class="chip">${esc(i.pillar||"")}</span>${i.example?`<span class="example">EJEMPLO</span>`:""}</div>
    <h4>${esc(i.title||"Sin título")}</h4>
-   ${i.checklist?.length?`<div class="prog"><i style="width:${p*100}%"></i></div>`:""}
-   <div class="foot"><span>${REC_STAGES.includes(i.stage)&&i.stage==="grabar"?(i.recDate?`🎥 ${fmtShort(i.recDate)}${i.recTime?" · "+esc(i.recTime):""}`:"🎥 Sin fecha de grabación"):`${fmtShort(i.date)}${i.time?" · "+esc(i.time):""}`}</span><span>${i.checklist?.length?`${i.checklist.filter(x=>x.d).length}/${i.checklist.length}`:""}</span></div></button>`;
+   ${progCount(i).t?`<div class="prog"><i style="width:${p*100}%"></i></div>`:""}
+   <div class="foot"><span>${REC_STAGES.includes(i.stage)&&i.stage==="grabar"?(i.recDate?`🎥 ${fmtShort(i.recDate)}${i.recTime?" · "+esc(i.recTime):""}`:"🎥 Sin fecha de grabación"):`${fmtShort(i.date)}${i.time?" · "+esc(i.time):""}`}</span><span>${(pc=>pc.t?`${pc.d}/${pc.t}${pc.u?" "+pc.u:""}`:"")(progCount(i))}</span></div></button>`;
 }
 function vPipeline(){
   const items=all();
